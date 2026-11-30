@@ -12,11 +12,23 @@ IOU_THRESHOLDS = tuple(round(0.5 + 0.05 * i, 2) for i in range(10))  # 0.5, 0.55
 
 
 def relabel_sequential(lab: np.ndarray) -> np.ndarray:
-    ids, inv = np.unique(lab, return_inverse=True)
-    out = inv.reshape(lab.shape)
-    if ids[0] != 0:  # no background present
-        out = out + 1
-    return out.astype(np.int32)
+    """Map the ids present in `lab` to 1..n in increasing order (0 stays background).
+
+    Linear time via a lookup table (np.unique sorts, which takes ~15 s on a 40M-voxel volume).
+    Falls back to np.unique for huge or negative ids."""
+    flat = lab.ravel()
+    mx = int(flat.max()) if flat.size else 0
+    mn = int(flat.min()) if flat.size else 0
+    if mn < 0 or mx > 50_000_000:
+        ids, inv = np.unique(lab, return_inverse=True)
+        out = inv.reshape(lab.shape)
+        if ids[0] != 0:
+            out = out + 1
+        return out.astype(np.int32)
+    present = np.bincount(flat, minlength=mx + 1) > 0
+    lut = np.cumsum(present).astype(np.int32)  # id -> rank among present ids, counting 0 if present
+    lut -= int(present[0])                      # background -> 0, objects -> 1..n
+    return lut[lab]
 
 
 def overlap_table(gt: np.ndarray, pred: np.ndarray):
