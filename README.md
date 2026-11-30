@@ -33,7 +33,7 @@ def refine_segmentation(image, cache, spacing) -> np.ndarray
 ```
 
 Any post-processing is allowed (re-stitching, merging, splitting, boundary refinement, filtering).
-Imports: numpy, scipy, skimage and a few stdlib modules; no file or network access; 180 s per volume.
+Imports: numpy, scipy, skimage and a few stdlib modules; no file or network access; 180 s of CPU time per volume (single-threaded workers; a CPU-time limit does not depend on machine load, a 900 s wall-clock cap only guards against hangs).
 
 ## Splits (embryo-disjoint, `splits.json`, frozen)
 

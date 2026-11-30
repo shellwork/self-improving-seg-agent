@@ -28,6 +28,12 @@ import traceback
 import types
 from pathlib import Path
 
+# One thread per worker: several workers run in parallel, and multi-threaded BLAS/OpenMP inside each of them
+# would oversubscribe the CPUs and make runtimes depend on machine load. Set before numpy is imported here
+# (spawned / forked workers inherit it).
+for _v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+    os.environ.setdefault(_v, "1")
+
 import numpy as np
 
 import metrics
@@ -54,7 +60,8 @@ FORBIDDEN_ATTRS = {
     "frame", "f_globals", "f_locals", "f_back", "f_builtins", "gi_frame", "cr_frame", "ag_frame", "tb_frame",
     "tb_next", "func_globals",
 }
-TIMEOUT_S = 180
+TIMEOUT_S = 180          # CPU-time limit per volume (seconds of CPU, not wall clock)
+WALL_FACTOR = 5          # hard wall-clock cap = WALL_FACTOR * TIMEOUT_S (only against hangs, e.g. sleeping)
 
 
 class ProgramRejected(Exception):
@@ -136,17 +143,22 @@ def load_volume(split: str, name: str, cache_tag: str = "cpsam"):
     return image, cache, spacing, load_gt(split, name)
 
 
-def _worker(src, params, image, cache, spacing, forbidden, q):
+def _worker(src, params, image, cache, spacing, forbidden, q, cpu_limit):
     try:
         sandbox.restrict_process(forbidden_roots=forbidden)
     except Exception:
         q.put(("err", "sandbox setup failed:\n" + traceback.format_exc(limit=2)[-1500:], 0.0))
         return
     try:
+        import resource
+        used = int(time.process_time()) + 1
+        # The kernel sends SIGXCPU (soft) and SIGKILL (hard) once the candidate has used cpu_limit seconds of CPU.
+        # A CPU-time limit does not depend on how busy the machine is, unlike a wall-clock limit.
+        resource.setrlimit(resource.RLIMIT_CPU, (used + cpu_limit, used + cpu_limit + 5))
         fn = load_program_from_source(src, params)
-        t0 = time.time()
+        t0 = time.process_time()
         out = fn(image, cache, spacing)
-        dt = time.time() - t0
+        dt = time.process_time() - t0
         out = np.asarray(out)
         if out.shape != image.shape:
             raise ValueError(f"output shape {out.shape} != image shape {image.shape}")
@@ -160,19 +172,31 @@ def _worker(src, params, image, cache, spacing, forbidden, q):
 
 
 def run_one(prog_path, params, split, name, cache_tag="cpsam", timeout=TIMEOUT_S):
+    """Run a candidate on one volume. `timeout` is a CPU-time limit; runtime is reported in CPU seconds."""
+    import queue
+    import signal
     src = Path(prog_path).read_text()
     image, cache, spacing = load_inputs(split, name, cache_tag)
     ctx = mp.get_context("fork")  # arrays are inherited, not pickled; the annotation is not in memory
     q = ctx.Queue()
-    p = ctx.Process(target=_worker, args=(src, params, image, cache, spacing, _forbidden_roots(), q))
+    p = ctx.Process(target=_worker, args=(src, params, image, cache, spacing, _forbidden_roots(), q, timeout))
     p.start()
     del image, cache
-    try:
-        status, payload, dt = q.get(timeout=timeout)
-    except Exception:
-        p.kill()
-        p.join()
-        return "err", f"timeout after {timeout}s", timeout
+    deadline = time.time() + WALL_FACTOR * timeout
+    while True:
+        try:
+            status, payload, dt = q.get(timeout=5)
+            break
+        except queue.Empty:
+            if not p.is_alive():
+                p.join()
+                if p.exitcode in (-signal.SIGXCPU, -signal.SIGKILL):
+                    return "err", f"timeout: exceeded {timeout}s of CPU time", float(timeout)
+                return "err", f"worker died (exit code {p.exitcode})", 0.0
+            if time.time() > deadline:
+                p.kill()
+                p.join()
+                return "err", f"timeout: exceeded the {WALL_FACTOR * timeout}s wall-clock cap", float(timeout)
     p.join()
     return status, payload, dt
 

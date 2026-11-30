@@ -25,7 +25,8 @@ Rules (enforced by the evaluator; violations make the candidate fail):
 - No file or network access, no `open`, `eval`, `exec`, `getattr`, no saving/loading arrays, no `from x import *`,
   no attribute whose name starts with `_` (e.g. `np._core`, `obj._x`), no reaching other modules through attributes
   (e.g. `warnings.sys`). Programs run in an OS sandbox with no file-system or network access.
-- Must return an integer array with exactly the input shape. Max 180 s per volume (volumes are up to ~100 x 800 x 550 voxels, 4-64 nuclei).
+- Must return an integer array with exactly the input shape. Max 180 s of CPU time per volume, single-threaded
+  (volumes are up to ~100 x 800 x 550 voxels, 4-64 nuclei). A candidate that exceeds it on any volume is invalid.
 - Keep a module-level `PARAMS = {...}` dict with your tunable constants.
 - You cannot run code yourself. Each file you submit is executed by a fixed evaluator; you get back scores and overlay images.
 

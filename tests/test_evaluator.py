@@ -67,3 +67,22 @@ def test_split_guards(monkeypatch):
         with pytest.raises(SystemExit):
             evaluator.main()
     assert protocol.SELECTION_SPLIT == "val" and protocol.PRIMARY_SPLIT == "test"
+
+
+@pytest.mark.skipif(not has_data(), reason="needs data/vols/smoke and its cache")
+def test_cpu_time_limit(tmp_path):
+    """The limit is on CPU time (load-independent): a busy loop is stopped and reported as a timeout."""
+    busy = tmp_path / "busy.py"
+    busy.write_text("PARAMS = {}\ndef refine_segmentation(image, cache, spacing):\n    x = 0\n"
+                    "    while True:\n        x += 1\n")
+    status, msg, dt = evaluator.run_one(str(busy), None, "smoke", "T2_016", timeout=3)
+    assert status == "err" and "CPU time" in msg
+    ok = tmp_path / "ok.py"
+    ok.write_text(GOOD)
+    status, out, dt = evaluator.run_one(str(ok), None, "smoke", "T2_016", timeout=3)
+    assert status == "ok" and dt < 3
+
+
+def test_workers_single_threaded():
+    import os
+    assert os.environ.get("OMP_NUM_THREADS") == "1"
