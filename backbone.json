@@ -1,0 +1,14 @@
+{
+ "cellpose_version": "4.2.1.1",
+ "model": "cpsam (Cellpose-SAM)",
+ "weights_sha256": "e1440429eb384f95afe32bcba6510f90d518eaedc917ede549bed6804004abe2",
+ "mode": "2.5D: per-plane 2D inference (z_axis=0, do_3D=False), cached cellprob/dP/masks2d; masks_init = Cellpose stitch3D",
+ "input": "BlastoSPIM 1.0, XY mean-pooled x2 -> voxel (2.0, 0.416, 0.416) um, uint16",
+ "flow_threshold": 0.4,
+ "cellprob_threshold": 0.0,
+ "stitch_threshold": 0.5,
+ "min_size": 15,
+ "diameter": null,
+ "normalize": "Cellpose default (norm3D percentiles 1-99)",
+ "locked": "defaults, not tuned (open question: tune on train only, then re-freeze before any final run); every method uses the same cache"
+}

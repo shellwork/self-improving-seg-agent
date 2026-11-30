@@ -1,0 +1,20 @@
+# Experiment outputs (agent workspaces, candidate programs, feedback, overlays, logs)
+runs/
+runs_oneshot/
+
+# Generated results: evaluation logs, B selection logs, dry runs, analyses.
+# Only the final comparison (written once by `src/final.py run --final`) is tracked.
+results/*
+!results/final_*.md
+!results/final_*.json
+!results/final_test.lock
+
+# Datasets, backbone caches, models (symlinks into /mnt/data/users/xiaolong/16824_blastospim) and the
+# nucleus-count cache used by src/make_splits.py. The frozen split itself is splits.json at the root.
+data/
+
+# Python / tooling
+__pycache__/
+*.pyc
+.pytest_cache/
+*.log
